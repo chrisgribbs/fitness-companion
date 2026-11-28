@@ -87,6 +87,7 @@ fun TodayScreen(app: AppController, onOpenActivity: (ActivityRecord) -> Unit, on
 
     val greeting = when (LocalTime.now(app.zone).hour) { in 4..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
 
+    PullToSync(app, contentPadding.calculateTopPadding()) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = contentPadding.calculateTopPadding() + 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
 
@@ -268,6 +269,7 @@ fun TodayScreen(app: AppController, onOpenActivity: (ActivityRecord) -> Unit, on
             item { SectionHeader("Recent") }
             items(app.recentActivities.drop(1).take(8), key = { "a-" + it.id }) { a -> ActivityRow(app, a) { onOpenActivity(a) } }
         }
+    }
     }
 }
 

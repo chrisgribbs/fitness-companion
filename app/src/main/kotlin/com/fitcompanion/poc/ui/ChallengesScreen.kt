@@ -82,6 +82,7 @@ fun ChallengesScreen(app: AppController, contentPadding: PaddingValues, onOpenAc
         return
     }
 
+    PullToSync(app, contentPadding.calculateTopPadding()) {
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = contentPadding.calculateTopPadding() + 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
@@ -133,6 +134,7 @@ fun ChallengesScreen(app: AppController, contentPadding: PaddingValues, onOpenAc
             item { Accomplishments(done) }
             items(done, key = { "done-" + it.id }) { c -> CompletedRow(c) { app.openChallengeId = c.id } }
         }
+    }
     }
 }
 

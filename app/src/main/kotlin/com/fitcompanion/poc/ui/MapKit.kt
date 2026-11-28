@@ -51,6 +51,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.fitcompanion.poc.ui.theme.Palette
+import kotlinx.coroutines.launch
 import org.maplibre.android.MapLibre
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
@@ -251,4 +252,24 @@ fun MapPreview(height: Dp, modifier: Modifier = Modifier, legend: (@Composable (
             }
         }
     }
+}
+
+/** Pull down to sync, as in most apps. [top] keeps the spinner below the status bar. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun PullToSync(app: com.fitcompanion.poc.AppController, top: Dp, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val state = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+        isRefreshing = app.busy,
+        onRefresh = { scope.launch { app.refresh() } },
+        modifier = Modifier.fillMaxSize(),
+        state = state,
+        indicator = {
+            androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
+                state = state, isRefreshing = app.busy, modifier = Modifier.align(Alignment.TopCenter).padding(top = top),
+                containerColor = Palette.Surface, color = Palette.Volt)
+        },
+        content = content,
+    )
 }
