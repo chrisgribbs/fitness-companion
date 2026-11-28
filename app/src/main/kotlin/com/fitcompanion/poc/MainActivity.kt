@@ -373,6 +373,7 @@ class MainActivity : ComponentActivity() {
                     "Google Health account: ${if (app.cloudEnabled) "on" else "off"}", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim)
             }
             item { com.fitcompanion.poc.ui.WalkDetectCard(app) }
+            item { com.fitcompanion.poc.ui.WeekStartCard(app) }
             if (showExtras) {
                 item { com.fitcompanion.poc.ui.TerrainSettingCard(app) }
                 item { com.fitcompanion.poc.ui.MapsKeyCard(app) }

@@ -245,3 +245,24 @@ fun WalkDetectAutoAsk(app: AppController) {
         }
     }
 }
+
+
+/** Which day weekly totals start on (Sunday by default). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun WeekStartCard(app: AppController) {
+    SportCard {
+        Eyebrow("Week starts on")
+        Text(app.weekStartsOn.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()), style = MaterialTheme.typography.titleLarge)
+        Text("Used for \"this week\" totals and weekly bars in challenges and on the Today screen.",
+            style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim)
+        val order = listOf(java.time.DayOfWeek.SUNDAY, java.time.DayOfWeek.MONDAY, java.time.DayOfWeek.TUESDAY, java.time.DayOfWeek.WEDNESDAY,
+            java.time.DayOfWeek.THURSDAY, java.time.DayOfWeek.FRIDAY, java.time.DayOfWeek.SATURDAY)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            order.forEach { d ->
+                com.fitcompanion.poc.ui.theme.ChoiceChip(d.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()),
+                    app.weekStartsOn == d, onClick = { app.changeWeekStart(d) })
+            }
+        }
+    }
+}

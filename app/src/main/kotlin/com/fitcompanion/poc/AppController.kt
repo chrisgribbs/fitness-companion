@@ -56,7 +56,7 @@ class AppController private constructor(context: Context) {
     var challenges by mutableStateOf(store.load()); private set
 
     fun progressOf(c: ChallengeDefinition): ChallengeProgress =
-        ChallengeEngine.progress(c, activities, LocalDate.now(zone), zone)
+        ChallengeEngine.progress(c, activities, LocalDate.now(zone), zone, weekStartsOn)
 
     suspend fun refresh() = work("Syncing…") {
         if (useDemoData) {
@@ -239,7 +239,7 @@ class AppController private constructor(context: Context) {
 
     // ---- Challenges ---------------------------------------------------------------------------
     fun addEverest(runs: Boolean, walks: Boolean) {
-        save(Everest.definition(UUID.randomUUID().toString(), LocalDate.now(zone).with(java.time.DayOfWeek.MONDAY), runs, walks))
+        save(Everest.definition(UUID.randomUUID().toString(), weekStartOf(LocalDate.now(zone)), runs, walks))
     }
 
     // ---- Built-in walks and trail photos ----------------------------------------------------------
@@ -443,7 +443,7 @@ class AppController private constructor(context: Context) {
 
     /** The exact text that would be sent with a question. Shown to the user first. */
     fun factsSheet(): String = AnalysisFacts.build(
-        activities, daily, challenges.map { it to progressOf(it) }, LocalDate.now(zone), zone,
+        activities, daily, challenges.map { it to progressOf(it) }, LocalDate.now(zone), zone, weekStartsOn,
     )
 
     // ---- Coach chat ---------------------------------------------------------------------------------
@@ -876,6 +876,16 @@ class AppController private constructor(context: Context) {
         trip = result
         return result
     }
+
+    /** First day of the week for weekly totals. Sunday unless you change it in Setup. */
+    var weekStartsOn by mutableStateOf(runCatching {
+        java.time.DayOfWeek.valueOf(context.getSharedPreferences("prefs_week", Context.MODE_PRIVATE).getString("start", "SUNDAY")!!)
+    }.getOrDefault(java.time.DayOfWeek.SUNDAY)); private set
+    fun changeWeekStart(d: java.time.DayOfWeek) {
+        appContext.getSharedPreferences("prefs_week", Context.MODE_PRIVATE).edit().putString("start", d.name).apply(); weekStartsOn = d
+    }
+    /** Start of the current week (by your week-start day). */
+    fun weekStartOf(date: LocalDate): LocalDate = date.with(java.time.temporal.TemporalAdjusters.previousOrSame(weekStartsOn))
 
     var showLive by mutableStateOf(false)
     var liveTarget by mutableStateOf<Int?>(null)

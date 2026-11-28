@@ -28,8 +28,9 @@ object AnalysisFacts {
         challenges: List<Pair<ChallengeDefinition, ChallengeProgress>>,
         today: LocalDate,
         zone: ZoneId,
+        weekStartsOn: DayOfWeek = DayOfWeek.MONDAY,
     ): String = buildString {
-        val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val weekStart = today.with(TemporalAdjusters.previousOrSame(weekStartsOn))
         fun dateOf(a: ActivityRecord) = a.start.atZone(zone).toLocalDate()
         fun inRange(a: ActivityRecord, from: LocalDate, toExcl: LocalDate) = dateOf(a).let { !it.isBefore(from) && it.isBefore(toExcl) }
 

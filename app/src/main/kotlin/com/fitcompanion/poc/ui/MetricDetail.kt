@@ -186,9 +186,9 @@ private fun DailyDetail(app: AppController, s: MetricSpec, days: Int, today: Loc
 
 @Composable
 private fun ClimbDetail(app: AppController, s: MetricSpec, weeks: Int, today: LocalDate) {
-    val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    val monday = app.weekStartOf(today)
     val starts = (weeks - 1 downTo 0).map { monday.minusWeeks(it.toLong()) }
-    fun weekOf(a: ActivityRecord) = a.start.atZone(app.zone).toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    fun weekOf(a: ActivityRecord) = app.weekStartOf(a.start.atZone(app.zone).toLocalDate())
     val inRange = app.activities.filter { weekOf(it) in starts }
     val withClimb = inRange.filter { it.ascentMeters != null }
     val perWeek = starts.map { w -> inRange.filter { weekOf(it) == w }.mapNotNull { it.ascentMeters }.takeIf { it.isNotEmpty() }?.sum() }

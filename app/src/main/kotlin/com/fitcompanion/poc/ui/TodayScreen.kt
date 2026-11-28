@@ -77,7 +77,7 @@ fun TodayScreen(app: AppController, onOpenActivity: (ActivityRecord) -> Unit, on
     metric?.let { MetricDetail(app, it) { metric = null } }
     val scope = rememberCoroutineScope()
     val today = LocalDate.now(app.zone)
-    val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    val weekStart = app.weekStartOf(today)
     fun dateOf(a: ActivityRecord) = a.start.atZone(app.zone).toLocalDate()
     val thisWeek = app.activities.filter { !dateOf(it).isBefore(weekStart) }
     val todayMetric = app.daily.firstOrNull { it.date == today }

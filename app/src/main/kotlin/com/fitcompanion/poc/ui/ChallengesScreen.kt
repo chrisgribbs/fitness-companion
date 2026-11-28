@@ -305,8 +305,14 @@ private fun ChallengeCard(app: AppController, c: ChallengeDefinition, p: Challen
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (pos.finished) Icons.Rounded.Flag else Icons.Rounded.Place, null, tint = Palette.Volt)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (pos.finished) "You've arrived at ${c.route.last().name}!"
-                        else "Past ${c.route[pos.lastPassedIndex].name} · ${meters(pos.metersToNextWaypoint)} to ${c.route[pos.lastPassedIndex + 1].name}",
+                    // Routes that follow real paths have unnamed points between stops: talk about the named stops.
+                    val jr = JourneyRoute(c.route)
+                    val passed = (pos.lastPassedIndex downTo 0).firstOrNull { c.route[it].name.isNotBlank() }
+                    val nextIdx = (pos.lastPassedIndex + 1 until c.route.size).firstOrNull { c.route[it].name.isNotBlank() }
+                    val toNext = nextIdx?.let { jr.waypointMilestones().firstOrNull { m -> m.name == c.route[it].name }?.atMeters?.minus(p.totalMeters) }
+                    Text(if (pos.finished) "You've arrived at ${c.route.last().name.ifBlank { "the finish" }}!"
+                        else "Past ${passed?.let { c.route[it].name } ?: "the start"}" +
+                            (if (nextIdx != null && toNext != null) " · ${meters(toNext.coerceAtLeast(0.0))} to ${c.route[nextIdx].name}" else ""),
                         style = MaterialTheme.typography.titleMedium)
                 }
             }
@@ -317,6 +323,7 @@ private fun ChallengeCard(app: AppController, c: ChallengeDefinition, p: Challen
                 Column { Eyebrow("This month"); BigStat(mo.first, mo.second) }
             }
             WeeklyBars(p, accent)
+            DayByDay(p, c.metric == ChallengeMetric.ASCENT)
 
             p.next?.let { n ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.SurfaceHigh).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -383,6 +390,31 @@ private fun ChallengeCard(app: AppController, c: ChallengeDefinition, p: Challen
 
 private fun kmOrM(m: Double, climb: Boolean): Pair<String, String> =
     if (climb || m < 1000) "%,.0f".format(m) to "m" else kmNumber(m) to "km"
+
+/** Each day's total and the running (cumulative) total, newest first. */
+@Composable
+private fun DayByDay(p: ChallengeProgress, climb: Boolean) {
+    if (p.daily.isEmpty()) return
+    var all by remember { mutableStateOf(false) }
+    val rows = p.daily.reversed().let { if (all) it else it.take(10) }
+    fun v(m: Double) = if (climb) "%,.0f m".format(m) else if (m >= 10_000) "%.1f km".format(m / 1000) else "%.2f km".format(m / 1000)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Eyebrow("Day by day")
+        Row(Modifier.fillMaxWidth()) {
+            Text("Day", style = MaterialTheme.typography.labelMedium, color = Palette.TextDim, modifier = Modifier.weight(1.4f))
+            Text("That day", style = MaterialTheme.typography.labelMedium, color = Palette.TextDim, modifier = Modifier.weight(1f))
+            Text("Total so far", style = MaterialTheme.typography.labelMedium, color = Palette.TextDim, modifier = Modifier.weight(1f))
+        }
+        rows.forEach { d ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Palette.Surface).padding(horizontal = 10.dp, vertical = 8.dp)) {
+                Text(d.date.format(DateTimeFormatter.ofPattern("EEE d MMM")), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1.4f))
+                Text(v(d.meters), style = MaterialTheme.typography.bodyMedium, color = Palette.Volt, modifier = Modifier.weight(1f))
+                Text(v(d.cumulative), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            }
+        }
+        if (p.daily.size > 10) GhostButton(if (all) "Show fewer" else "Show all ${p.daily.size} days", onClick = { all = !all })
+    }
+}
 
 @Composable
 private fun WeeklyBars(p: ChallengeProgress, accent: Color) {
@@ -521,7 +553,7 @@ private fun Proposal(app: AppController, prop: AppController.ChallengeProposal, 
 @Composable
 private fun CountedThisWeek(app: AppController, c: ChallengeDefinition) {
     var open by remember { mutableStateOf(false) }
-    val monday = java.time.LocalDate.now(app.zone).with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+    val monday = app.weekStartOf(java.time.LocalDate.now(app.zone))
     val counted = app.activities.filter { a ->
         val d = a.start.atZone(app.zone).toLocalDate()
         c.counts(a.kind) && !d.isBefore(c.startDate) && !d.isBefore(monday) && (c.startedAt == null || !a.start.isBefore(c.startedAt)) && !c.isPausedAt(a.start)

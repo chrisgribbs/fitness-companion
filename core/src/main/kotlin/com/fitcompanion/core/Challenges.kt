@@ -106,6 +106,9 @@ data class Completion(val on: LocalDate, val totalMeters: Double, val activities
 /** Always shown in the UI with the word "estimate". */
 data class CompletionEstimate(val date: LocalDate, val metersPerDay: Double, val basisDays: Int)
 
+/** One day's total for a challenge, and the cumulative total up to and including that day. */
+data class DayTotal(val date: LocalDate, val meters: Double, val cumulative: Double, val activities: Int)
+
 data class ChallengeProgress(
     val totalMeters: Double,
     val goalMeters: Double,
@@ -115,7 +118,7 @@ data class ChallengeProgress(
     val completedOn: LocalDate?,
     val thisWeekMeters: Double,
     val thisMonthMeters: Double,
-    /** Last 8 weeks (Monday starts), oldest first. */
+    /** Last 8 weeks (starting on the chosen week-start day), oldest first. */
     val weekly: List<PeriodTotal>,
     /** Last 6 months, oldest first. */
     val monthly: List<PeriodTotal>,
@@ -126,6 +129,8 @@ data class ChallengeProgress(
     val next: Milestone?,
     val estimate: CompletionEstimate?,
     val includesDemoData: Boolean,
+    /** Every day with counted activity since the start, oldest first, with the running total. */
+    val daily: List<DayTotal> = emptyList(),
 ) {
     val completed get() = completedOn != null
     val percent get() = fraction * 100
@@ -133,7 +138,8 @@ data class ChallengeProgress(
 
 object ChallengeEngine {
 
-    fun progress(def: ChallengeDefinition, activities: List<ActivityRecord>, today: LocalDate, zone: ZoneId): ChallengeProgress {
+    fun progress(def: ChallengeDefinition, activities: List<ActivityRecord>, today: LocalDate, zone: ZoneId,
+                 weekStartsOn: DayOfWeek = DayOfWeek.MONDAY): ChallengeProgress {
         fun dateOf(a: ActivityRecord) = a.start.atZone(zone).toLocalDate()
         fun valueOf(a: ActivityRecord) = when (def.metric) {
             ChallengeMetric.DISTANCE -> a.distanceMeters
@@ -159,8 +165,13 @@ object ChallengeEngine {
         fun sumBetween(from: LocalDate, toExclusive: LocalDate) =
             withValue.filter { val d = dateOf(it); !d.isBefore(from) && d.isBefore(toExclusive) }.sumOf { valueOf(it)!! }
 
-        val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val weekStart = today.with(TemporalAdjusters.previousOrSame(weekStartsOn))
         val monthStart = today.withDayOfMonth(1)
+        var cum = 0.0
+        val daily = withValue.groupBy { dateOf(it) }.toSortedMap().map { (d, acts) ->
+            val m = acts.sumOf { valueOf(it)!! }; cum += m
+            DayTotal(d, m, cum, acts.size)
+        }
         val weekly = (7 downTo 0).map { i -> val s = weekStart.minusWeeks(i.toLong()); PeriodTotal(s, sumBetween(s, s.plusWeeks(1))) }
         val monthly = (5 downTo 0).map { i -> val s = monthStart.minusMonths(i.toLong()); PeriodTotal(s, sumBetween(s, s.plusMonths(1))) }
 
@@ -183,6 +194,7 @@ object ChallengeEngine {
             next = milestones.firstOrNull { it.atMeters > total },
             estimate = if (completedOn != null) null else estimate(def, remaining, today) { from -> sumBetween(from, today.plusDays(1)) },
             includesDemoData = matching.any { it.isDemo },
+            daily = daily,
         )
     }
 
