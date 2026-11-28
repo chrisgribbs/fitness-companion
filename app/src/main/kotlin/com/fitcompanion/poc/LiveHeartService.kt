@@ -76,7 +76,7 @@ class LiveHeartService : Service() {
                 Intent(context, MainActivity::class.java).putExtra("open_live", true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(context)
-            return b.setSmallIcon(android.R.drawable.ic_menu_compass).setContentTitle("Live workout").setContentText(text)
+            return b.setSmallIcon(R.drawable.ic_notification).setContentTitle("Live workout").setContentText(text)
                 .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).build()
         }
     }

@@ -63,7 +63,7 @@ class CoachService : Service() {
                 Intent(context, MainActivity::class.java).putExtra("open_tab", 2).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(context)
-            return b.setSmallIcon(android.R.drawable.stat_notify_chat)
+            return b.setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title).setContentText(text.take(140))
                 .setStyle(Notification.BigTextStyle().bigText(text.take(400)))
                 .setContentIntent(open).setOngoing(ongoing).setAutoCancel(!ongoing)

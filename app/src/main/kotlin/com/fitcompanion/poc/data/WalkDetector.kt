@@ -73,7 +73,7 @@ object WalkDetector {
         prefs(c).edit().putBoolean("announced", true).apply()
         channel(c)
         val n = NotificationCompat.Builder(c, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_menu_directions)
+            .setSmallIcon(com.fitcompanion.poc.R.drawable.ic_notification)
             .setContentTitle("Walk detection is on")
             .setStyle(NotificationCompat.BigTextStyle().bigText("When you've been walking or running for about a minute, I'll ask if you'd like to track it. Tap Turn off if you'd rather not."))
             .setContentText("I'll ask when you're out walking. Tap Turn off if you'd rather not.")
@@ -131,7 +131,7 @@ object WalkDetector {
         val what = if (running) "run" else "walk"
         val since = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(started))
         val n = NotificationCompat.Builder(c, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_menu_directions)
+            .setSmallIcon(com.fitcompanion.poc.R.drawable.ic_notification)
             .setContentTitle("Out for a $what?")
             .setContentText("You've been on the move since $since. Track it with GPS? Steps since then are counted too.")
             .setStyle(NotificationCompat.BigTextStyle().bigText("You've been on the move since $since. Track it with GPS? Steps since then are counted too."))
