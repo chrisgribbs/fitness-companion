@@ -20,6 +20,8 @@ class LiveHeartService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
+            // Stopped moving for 5 minutes: the workout has been ended and saved, so stop the service.
+            if (LiveHeart.idleCheck(System.currentTimeMillis())) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return }
             runCatching { getSystemService(NotificationManager::class.java).notify(ID, build(this@LiveHeartService)) }
             handler.postDelayed(this, 5000)
         }

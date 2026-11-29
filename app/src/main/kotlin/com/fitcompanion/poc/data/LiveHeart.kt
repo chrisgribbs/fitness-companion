@@ -250,6 +250,42 @@ object LiveHeart {
             gpsColors = gpsColors + zoneHex[z]
         }
         gpsPoints = gpsPoints + p
+        // Moved more than ~25 m from where we last saw you: you're still going.
+        val a = moveAnchor
+        if (a == null || com.fitcompanion.core.Geo.haversineMeters(a.first, a.second, p.latitude!!, p.longitude!!) > 25) {
+            moveAnchor = p.latitude!! to p.longitude!!; movedNow()
+        }
+    }
+
+    // ---- Auto-stop: ends the workout when you've stopped moving ----
+    const val ASK_AFTER_MS = 3 * 60_000L
+    const val END_AFTER_MS = 5 * 60_000L
+    /** Last time you moved (steps going up, or GPS moving more than ~25 m). */
+    var lastMoveAt = 0L; private set
+    private var moveAnchor: Pair<Double, Double>? = null
+    private var stepsAtLastMove = 0
+    /** Shown on the workout screen after an automatic finish. */
+    var autoStopNote by mutableStateOf<String?>(null)
+    private fun movedNow() { lastMoveAt = System.currentTimeMillis(); idleAsked = false; AutoStop.cancelPrompt(appContext) }
+    private var idleAsked = false
+    /** "Keep going" on the prompt. */
+    fun keepGoing() = movedNow()
+    /** Auto-stop only works if the phone can tell you're moving (GPS or the step counter). */
+    private val canTellMovement get() = gpsOn || stepsSinceStart != null
+
+    /** Called every few seconds by the workout service. Returns true if it ended the workout. */
+    fun idleCheck(now: Long): Boolean {
+        if (!recording || !canTellMovement || lastMoveAt == 0L) return false
+        val idle = now - lastMoveAt
+        if (idle >= END_AFTER_MS) {
+            val s = stopSession(endAt = lastMoveAt)
+            autoStopNote = "Ended automatically after 5 minutes without moving" + (s?.let { " · saved (%d min%s)".format(it.durationSec / 60,
+                it.distanceMeters?.let { d -> ", %.2f km".format(d / 1000) } ?: "") } ?: "")
+            AutoStop.notifyEnded(appContext, autoStopNote!!)
+            return true
+        }
+        if (idle >= ASK_AFTER_MS && !idleAsked) { idleAsked = true; AutoStop.prompt(appContext) }
+        return false
     }
 
     /** Pace over roughly the last minute, in seconds per km. */
@@ -278,6 +314,7 @@ object LiveHeart {
         override fun onSensorChanged(e: android.hardware.SensorEvent) {
             if (stepBase < 0) stepBase = e.values[0]
             stepsSinceStart = (e.values[0] - stepBase).toInt()
+            if (stepsSinceStart!! - stepsAtLastMove >= 10) { stepsAtLastMove = stepsSinceStart!!; movedNow() }
         }
         override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
     }
@@ -295,6 +332,7 @@ object LiveHeart {
     fun startSession(withGps: Boolean, startedAt: Long? = null) {
         samples = emptyList(); rr.clear(); sessionStart = startedAt ?: System.currentTimeMillis(); recording = true
         if (startedAt == null) preSteps = null
+        lastMoveAt = System.currentTimeMillis(); moveAnchor = null; stepsAtLastMove = 0; idleAsked = false; autoStopNote = null
         startSteps()
         outOfZoneSince = 0; alertText = null
         gpsPoints = emptyList(); gpsColors = emptyList(); gpsDistance = 0.0; gpsStatus = null
@@ -303,10 +341,16 @@ object LiveHeart {
     }
 
     /** Ends the session, saves its summary (and route) on the phone and returns it. */
-    fun stopSession(): LiveSessionSummary? {
+    fun stopSession(endAt: Long? = null): LiveSessionSummary? {
         recording = false; alertText = null
-        stopGps(); stopSteps()
-        val now = System.currentTimeMillis()
+        stopGps(); stopSteps(); AutoStop.cancelPrompt(appContext)
+        val now = endAt ?: System.currentTimeMillis()
+        if (endAt != null) {
+            // Trim the time you spent standing still at the end.
+            samples = samples.filter { it.first <= endAt }
+            gpsPoints = gpsPoints.filter { it.time.toEpochMilli() <= endAt }
+            gpsDistance = gpsPoints.zipWithNext { a, b -> com.fitcompanion.core.Geo.haversineMeters(a.latitude!!, a.longitude!!, b.latitude!!, b.longitude!!) }.sum()
+        }
         var s = LiveStats.summarise(samples, rr, zones, targetZone)
             ?: if (gpsPoints.size >= 2 || (steps ?: 0) > 0) LiveSessionSummary(sessionStart, ((now - sessionStart) / 1000).toInt(), 0, 0, 0, List(6) { 0 }, null, null, 0) else null
         if (s == null) return null

@@ -117,6 +117,9 @@ fun LiveHeartScreen(app: AppController, initialTarget: Int? = null, onClose: () 
             val connected = LiveHeart.status == LiveHeart.Status.CONNECTED || LiveHeart.status == LiveHeart.Status.RECONNECTING
             // Simple order: what you're doing first (the workout), heart rate second, settings and history last.
             if (LiveHeart.HEART_RATE_ENABLED && LiveHeart.recording && connected) LivePanel(now)
+            if (!LiveHeart.recording) LiveHeart.autoStopNote?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = Palette.Volt) }
+            if (LiveHeart.recording) Text("Ends by itself if you stop moving for 5 minutes (you'll be asked at 3).",
+                style = MaterialTheme.typography.labelSmall, color = Palette.TextDim)
             WorkoutCard(now) { s -> lastSummary = s; if (s?.routeId != null) app.fetchTerrain() }
 
             if (LiveHeart.HEART_RATE_ENABLED && !LiveHeart.recording) {

@@ -128,6 +128,7 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
         <receiver android:name=".data.WalkDetectReceiver" android:exported="false" />
+        <receiver android:name=".data.AutoStopReceiver" android:exported="false" />
         <!-- Re-arms walk detection after a restart or app update (Android clears it). -->
         <receiver android:name=".data.WalkBootReceiver" android:exported="true">
             <intent-filter>
