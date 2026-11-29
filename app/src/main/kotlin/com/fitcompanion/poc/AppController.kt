@@ -538,9 +538,12 @@ class AppController private constructor(context: Context) {
         CoachService.clearDone(appContext)
         val newConversation = currentId == null
         var facts = currentChatFacts()
+        // Work out what the question is about, and gather only what's relevant to it.
+        val topics = com.fitcompanion.core.QuestionTopic.of(question)
+        val T = com.fitcompanion.core.Topic
         // "I'm at X and want to walk to Y": plan it in code first, then the coach explains.
         var plannedTrip: TripResult? = null
-        if (looksLikeTrip(question)) {
+        if (T.TRIP in topics) {
             step("Working out your route: finding both places on OpenStreetMap")
             plannedTrip = runCatching { extractTrip(question)?.let { planTrip(it) } }
                 .onFailure { e -> step("Couldn't plan the route: ${e.message}") }.getOrNull()
@@ -548,7 +551,7 @@ class AppController private constructor(context: Context) {
             plannedTrip?.let { t -> step("Route planned: %.1f km, about %.0f min".format(t.estimate.meters / 1000, t.estimate.minutes)) }
         }
         // Workout deep-dive (heart rate, pace, hills): added once per chat, read fresh from Health Connect.
-        if (!facts.contains("## Workout analysis")) {
+        if ((T.WORKOUT in topics || T.HEART in topics || T.GENERAL in topics) && !facts.contains("## Workout analysis")) {
             step("Analysing your latest workouts: heart rate against pace and hills")
             val extra = runCatching { workoutFacts() }.getOrDefault("")
             if (extra.isNotBlank()) {
@@ -566,12 +569,13 @@ class AppController private constructor(context: Context) {
             // Tell the user exactly what the coach is looking at.
             val runs = activities.count { it.kind == com.fitcompanion.core.ActivityKind.RUN }
             val walks = activities.count { it.kind == com.fitcompanion.core.ActivityKind.WALK }
-            step(if (newConversation) "Reading your data: $runs runs and $walks walks, ${daily.count { it.sleepMinutes != null }} nights of sleep, resting heart rate and HRV"
+            if (T.PUSHUPS in topics) step("Reading your push-ups: ${pushups.size} sets, with the form checks from the camera")
+            else step(if (newConversation) "Reading your data: $runs runs and $walks walks, ${daily.count { it.sleepMinutes != null }} nights of sleep, resting heart rate and HRV"
                  else "Using the same summary as earlier in this chat")
-            if (challenges.isNotEmpty()) step("Checking your challenges: " + challenges.take(3).joinToString(", ") { c ->
-                c.name.take(28) + " " + "%.0f%%".format(progressOf(c).percent) })
+            if (challenges.isNotEmpty() && (T.CHALLENGE in topics || T.GENERAL in topics || T.WORKOUT in topics))
+                step("Checking your challenges: " + challenges.take(3).joinToString(", ") { c -> c.name.take(28) + " " + "%.0f%%".format(progressOf(c).percent) })
             research.refresh()
-            val notes = research.relevant(question + " " + before.takeLast(2).joinToString(" ") { it.text })
+            val notes = research.relevant(question, topics)
             step("Looking at research: " + notes.joinToString("; ") { it.title })
             val modelName = currentModelInfo?.name ?: model.substringAfter('/')
             step("Sending a summary of your numbers to $modelName")
@@ -582,7 +586,9 @@ class AppController private constructor(context: Context) {
             }
             val history = before.takeLast(8).map { OpenRouterClient.Message(if (it.fromUser) "user" else "assistant", it.text) }
             val tripBlock = plannedTrip?.let { "\n" + it.facts } ?: ""
-            val messages = listOf(OpenRouterClient.Message("system", Prompts.ANALYSIS_SYSTEM + "\n\n" + researchBlock + "\n" + facts + tripBlock)) + history +
+            val focus = "\nThis question is about: " + topics.joinToString(", ") { it.name.lowercase() } +
+                ". Answer that. Bring in other data (runs, walks, challenges, sleep) only if it directly helps answer it."
+            val messages = listOf(OpenRouterClient.Message("system", Prompts.ANALYSIS_SYSTEM + focus + "\n\n" + researchBlock + "\n" + facts + tripBlock)) + history +
                 OpenRouterClient.Message("user", question)
 
             // Copy streamed text into the UI a few times a second.

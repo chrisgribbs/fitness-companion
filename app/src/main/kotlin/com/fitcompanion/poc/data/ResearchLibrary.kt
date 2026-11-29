@@ -54,9 +54,13 @@ class ResearchLibrary(private val context: Context) {
     }
 
     /** The notes most relevant to a question (by tag matches), best first. */
-    fun relevant(question: String, max: Int = 4): List<Note> {
+    fun relevant(question: String, topics: Set<com.fitcompanion.core.Topic> = emptySet(), max: Int = 4): List<Note> {
         val q = question.lowercase()
-        val scored = notes.map { n -> n to n.tags.count { q.contains(it) } }.filter { it.second > 0 }.sortedByDescending { it.second }
+        // A push-up question only gets strength research, never running notes that happen to share a word.
+        val strengthTags = setOf("push-up", "push-ups", "strength", "resistance")
+        val pool = if (com.fitcompanion.core.Topic.PUSHUPS in topics) notes.filter { n -> n.tags.any { it in strengthTags } } else notes
+        if (com.fitcompanion.core.Topic.PUSHUPS in topics) return pool.take(max)
+        val scored = pool.map { n -> n to n.tags.count { q.contains(it) } }.filter { it.second > 0 }.sortedByDescending { it.second }
         val picked = scored.take(max).map { it.first }
         // General questions ("how did my week go?") still get the core health guidance.
         return picked.ifEmpty { notes.filter { it.id in setOf("aus-activity-guidelines", "steps-mortality", "sleep-duration") } }

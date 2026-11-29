@@ -1,6 +1,6 @@
 {
- "version": 2,
- "updated": "2026-11-27",
+ "version": 3,
+ "updated": "2026-11-30",
  "notes": [
   {
    "id": "aus-activity-guidelines",
@@ -277,6 +277,50 @@
    "source": "Radin, Wineinger, Topol & Steinhubl, Lancet Digital Health 2020",
    "url": "https://doi.org/10.1016/S2589-7500(19)30222-5",
    "type": "Population study"
+  },
+  {
+   "id": "pushup-capacity-heart",
+   "title": "Push-up capacity and heart health",
+   "tags": [
+    "push-up",
+    "push-ups",
+    "strength"
+   ],
+   "finding": "In a 10-year study of 1,104 active male firefighters, those who could do more than 40 push-ups had a 96% lower risk of cardiovascular events than those who could do fewer than 10. It's an association in one group of men, not proof that push-ups prevent heart disease.",
+   "use": "Push-up capacity is a useful marker of overall fitness; steady gains are worth tracking. Don't present it as a guarantee.",
+   "source": "Yang et al., JAMA Network Open 2019",
+   "url": "https://doi.org/10.1001/jamanetworkopen.2018.8341",
+   "type": "Cohort study"
+  },
+  {
+   "id": "strength-progression",
+   "title": "How to progress strength training",
+   "tags": [
+    "push-up",
+    "push-ups",
+    "strength",
+    "resistance"
+   ],
+   "finding": "For beginners, 1–3 sets of 8–12 repetitions, 2–3 days a week, with rest days between, builds strength. Progress gradually: once you can do 1–2 more reps than your target on two sessions in a row, make it harder (for body-weight moves: more reps or sets, slower tempo, or a harder variation).",
+   "use": "Base push-up progression on this: quality reps first, small steady increases, 48 h between hard sessions for the same muscles.",
+   "source": "American College of Sports Medicine position stand, Med Sci Sports Exerc 2009",
+   "url": "https://doi.org/10.1249/MSS.0b013e3181915670",
+   "type": "Expert guidelines"
+  },
+  {
+   "id": "pushup-vs-bench",
+   "title": "Push-ups build strength like the bench press",
+   "tags": [
+    "push-up",
+    "push-ups",
+    "strength",
+    "resistance"
+   ],
+   "finding": "In a controlled trial, push-ups made harder with elastic bands produced similar strength gains to the bench press when the effort was matched, over 5 weeks.",
+   "use": "Push-ups are a real strength exercise; make them harder (bands, slower tempo, feet raised) instead of only adding more and more reps.",
+   "source": "Calatayud et al., Journal of Strength and Conditioning Research 2015",
+   "url": "https://doi.org/10.1519/JSC.0000000000000589",
+   "type": "Randomised trial"
   }
  ]
 }
