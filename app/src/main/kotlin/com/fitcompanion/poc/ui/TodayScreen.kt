@@ -141,7 +141,8 @@ fun TodayScreen(app: AppController, onOpenActivity: (ActivityRecord) -> Unit, on
                         WeekKind("Walks", ActivityKind.WALK, thisWeek, app.zone)
                     }
                 }
-                Text("Steps are today (target ${"%,d".format(STEP_TARGET)}). Run and walk totals are this week, Monday to today.", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim)
+                Text("Steps are today (target ${"%,d".format(STEP_TARGET)})" + (app.stepsSourceLabel?.let { ", from $it" } ?: "") +
+                    ". Run and walk totals are this week, ${app.weekStartsOn.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())} to today.", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim)
             }
         }
 
@@ -186,7 +187,7 @@ fun TodayScreen(app: AppController, onOpenActivity: (ActivityRecord) -> Unit, on
         // Push-up counter.
         item {
             val today = java.time.LocalDate.now()
-            val done = app.pushups.filter { it.start.atZone(java.time.ZoneId.systemDefault()).toLocalDate() == today }.sumOf { it.reps }
+            val done = app.pushups.filter { it.start.atZone(app.zone).toLocalDate() == today }.sumOf { it.reps }
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Palette.Surface)
                 .clickable { app.showPushups = true }.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.FitnessCenter, null, tint = Palette.Volt)

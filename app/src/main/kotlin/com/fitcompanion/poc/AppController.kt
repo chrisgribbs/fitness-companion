@@ -43,7 +43,8 @@ class AppController private constructor(context: Context) {
     private val places = PlaceChecker(appContext)
     val photos = com.fitcompanion.poc.data.PhotoStore(appContext)
     private val prefs = appContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    val zone: ZoneId = ZoneId.systemDefault()
+    /** The phone's current time zone, read fresh each time (so travelling across zones updates "today"). */
+    val zone: ZoneId get() = ZoneId.systemDefault()
 
     // ---- Data -------------------------------------------------------------------------------
     var useDemoData by mutableStateOf(false); private set
@@ -875,6 +876,14 @@ class AppController private constructor(context: Context) {
         val result = TripResult(id, req, from, to, options, input, est, com.fitcompanion.core.TripEstimator.facts(input, est, lines))
         trip = result
         return result
+    }
+
+    /** Where today's steps come from, in plain words. */
+    val stepsSourceLabel: String? get() = when (repo.stepsSource) {
+        null -> null
+        "com.fitbit.FitbitMobile" -> "Fitbit"
+        "com.google.android.apps.fitness", "com.google.android.apps.healthdata" -> "Google Health"
+        else -> if ("fitbit" in repo.stepsSource!!.lowercase()) "Fitbit" else "Google Health"
     }
 
     /** First day of the week for weekly totals. Sunday unless you change it in Setup. */

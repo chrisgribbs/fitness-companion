@@ -199,6 +199,16 @@ class ActivityRepository(private val context: Context) {
         }
     }
 
+    /** Which app's step count is used (null = Health Connect's combined total). */
+    var stepsSource: String? = null; private set
+
+    /** The Google Health / Fitbit app, if it has written steps in this period. */
+    private suspend fun preferredStepsOrigin(range: TimeRangeFilter): String? = runCatching {
+        val origins = client.aggregate(AggregateRequest(setOf(StepsRecord.COUNT_TOTAL), range)).dataOrigins.map { it.packageName }.toSet()
+        PREFERRED_SLEEP_SOURCES.firstOrNull { it in origins }
+            ?: origins.firstOrNull { "fitbit" in it.lowercase() || it.startsWith("com.google.android.apps.health") }
+    }.getOrNull()
+
     /** Minutes actually asleep in a session; whole session if the source gives no stages. */
     private fun asleepMinutes(r: SleepSessionRecord): Int {
         if (r.stages.isEmpty()) return java.time.Duration.between(r.startTime, r.endTime).toMinutes().toInt()
@@ -239,9 +249,17 @@ class ActivityRepository(private val context: Context) {
         val range = TimeRangeFilter.between(start.atStartOfDay(), today.plusDays(1).atStartOfDay())
         val instantRange = TimeRangeFilter.between(start.atStartOfDay(zone).toInstant(), java.time.Instant.now())
 
-        val steps = if (can(StepsRecord::class)) client.aggregateGroupByPeriod(
-            AggregateGroupByPeriodRequest(setOf(StepsRecord.COUNT_TOTAL), range, Period.ofDays(1)),
-        ).associate { it.startTime.toLocalDate() to it.result[StepsRecord.COUNT_TOTAL] } else emptyMap()
+        // Steps: Google Health / Fitbit's own count when it's there (so the number matches the Google Health app),
+        // otherwise Health Connect's combined total. Other apps on the phone can count steps too, and their counts
+        // can outrank the band's in Health Connect.
+        val steps = if (can(StepsRecord::class)) {
+            val origin = preferredStepsOrigin(instantRange)
+            stepsSource = origin
+            client.aggregateGroupByPeriod(
+                AggregateGroupByPeriodRequest(setOf(StepsRecord.COUNT_TOTAL), range, Period.ofDays(1),
+                    dataOriginFilter = origin?.let { setOf(androidx.health.connect.client.records.metadata.DataOrigin(it)) } ?: emptySet()),
+            ).associate { it.startTime.toLocalDate() to it.result[StepsRecord.COUNT_TOTAL] }
+        } else emptyMap()
 
         val rhr = if (can(RestingHeartRateRecord::class)) client.readRecords(ReadRecordsRequest(RestingHeartRateRecord::class, instantRange, pageSize = 1000))
             .records.associate { it.time.atZone(zone).toLocalDate() to it.beatsPerMinute.toInt() } else emptyMap()
