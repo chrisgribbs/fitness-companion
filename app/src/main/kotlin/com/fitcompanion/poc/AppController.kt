@@ -540,10 +540,9 @@ class AppController private constructor(context: Context) {
         var facts = currentChatFacts()
         // Work out what the question is about, and gather only what's relevant to it.
         val topics = com.fitcompanion.core.QuestionTopic.of(question)
-        val T = com.fitcompanion.core.Topic
         // "I'm at X and want to walk to Y": plan it in code first, then the coach explains.
         var plannedTrip: TripResult? = null
-        if (T.TRIP in topics) {
+        if (com.fitcompanion.core.Topic.TRIP in topics) {
             step("Working out your route: finding both places on OpenStreetMap")
             plannedTrip = runCatching { extractTrip(question)?.let { planTrip(it) } }
                 .onFailure { e -> step("Couldn't plan the route: ${e.message}") }.getOrNull()
@@ -551,7 +550,7 @@ class AppController private constructor(context: Context) {
             plannedTrip?.let { t -> step("Route planned: %.1f km, about %.0f min".format(t.estimate.meters / 1000, t.estimate.minutes)) }
         }
         // Workout deep-dive (heart rate, pace, hills): added once per chat, read fresh from Health Connect.
-        if ((T.WORKOUT in topics || T.HEART in topics || T.GENERAL in topics) && !facts.contains("## Workout analysis")) {
+        if ((com.fitcompanion.core.Topic.WORKOUT in topics || com.fitcompanion.core.Topic.HEART in topics || com.fitcompanion.core.Topic.GENERAL in topics) && !facts.contains("## Workout analysis")) {
             step("Analysing your latest workouts: heart rate against pace and hills")
             val extra = runCatching { workoutFacts() }.getOrDefault("")
             if (extra.isNotBlank()) {
@@ -569,10 +568,10 @@ class AppController private constructor(context: Context) {
             // Tell the user exactly what the coach is looking at.
             val runs = activities.count { it.kind == com.fitcompanion.core.ActivityKind.RUN }
             val walks = activities.count { it.kind == com.fitcompanion.core.ActivityKind.WALK }
-            if (T.PUSHUPS in topics) step("Reading your push-ups: ${pushups.size} sets, with the form checks from the camera")
+            if (com.fitcompanion.core.Topic.PUSHUPS in topics) step("Reading your push-ups: ${pushups.size} sets, with the form checks from the camera")
             else step(if (newConversation) "Reading your data: $runs runs and $walks walks, ${daily.count { it.sleepMinutes != null }} nights of sleep, resting heart rate and HRV"
                  else "Using the same summary as earlier in this chat")
-            if (challenges.isNotEmpty() && (T.CHALLENGE in topics || T.GENERAL in topics || T.WORKOUT in topics))
+            if (challenges.isNotEmpty() && (com.fitcompanion.core.Topic.CHALLENGE in topics || com.fitcompanion.core.Topic.GENERAL in topics || com.fitcompanion.core.Topic.WORKOUT in topics))
                 step("Checking your challenges: " + challenges.take(3).joinToString(", ") { c -> c.name.take(28) + " " + "%.0f%%".format(progressOf(c).percent) })
             research.refresh()
             val notes = research.relevant(question, topics)
