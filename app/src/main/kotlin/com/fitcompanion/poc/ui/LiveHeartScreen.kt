@@ -186,7 +186,8 @@ private fun MaxHrCard(app: AppController) {
 private fun ConnectCard() {
     SportCard {
         Eyebrow("Heart rate from your band (optional)")
-        StatusLine(LiveHeart.statusText, if (LiveHeart.status == LiveHeart.Status.ERROR) Palette.Warn else Palette.Volt)
+        StatusLine("Heart rate: " + LiveHeart.statusText.replaceFirstChar { it.lowercase() } + " (GPS, distance and the map work without it)",
+            if (LiveHeart.status == LiveHeart.Status.ERROR) Palette.Warn else Palette.Volt)
         Text("First, in the Google Health app: Devices → your Fitbit Air → Share heart rate → turn on Always visible.",
             style = MaterialTheme.typography.bodySmall, color = Palette.TextDim)
         val saved = LiveHeart.savedAddress

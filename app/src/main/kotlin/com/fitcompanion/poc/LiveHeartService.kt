@@ -70,10 +70,18 @@ class LiveHeartService : Service() {
             val bpm = LiveHeart.bpm
             val zone = bpm?.let { HeartZones.zoneOf(it, LiveHeart.zones) } ?: 0
             val mins = ((System.currentTimeMillis() - LiveHeart.sessionStart) / 60000).coerceAtLeast(0)
-            val text = (if (bpm != null) "$bpm bpm" + (if (zone > 0) " · zone $zone" else "") + " · "
-                        else if (LiveHeart.HEART_RATE_ENABLED) LiveHeart.statusText + " · " else "") + "Recording" +
-                (if (LiveHeart.gpsPoints.size > 1) " · %.2f km".format(LiveHeart.gpsDistance / 1000) else "") +
-                " · $mins min" + (LiveHeart.alertText?.let { " · $it" } ?: "")
+            // Say plainly which is which: GPS (for distance and the map) and the heart-rate band are separate.
+            val gps = when {
+                !LiveHeart.gpsOn -> "GPS off"
+                LiveHeart.gpsPoints.size > 1 -> "GPS ✓ %.2f km".format(LiveHeart.gpsDistance / 1000)
+                else -> "GPS: finding you…"
+            }
+            val heart = when {
+                bpm != null -> "$bpm bpm" + (if (zone > 0) " · zone $zone" else "")
+                LiveHeart.HEART_RATE_ENABLED -> "heart rate: band not connected"
+                else -> null
+            }
+            val text = listOfNotNull("Recording $mins min", gps, heart, LiveHeart.alertText).joinToString(" · ")
             val open = PendingIntent.getActivity(context, 1,
                 Intent(context, MainActivity::class.java).putExtra("open_live", true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

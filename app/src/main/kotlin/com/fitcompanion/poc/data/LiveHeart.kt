@@ -49,7 +49,7 @@ object LiveHeart {
     data class Found(val name: String, val address: String)
 
     var status by mutableStateOf(Status.IDLE); private set
-    var statusText by mutableStateOf("Not connected"); private set
+    var statusText by mutableStateOf("Heart-rate band not connected"); private set
     var found by mutableStateOf<List<Found>>(emptyList()); private set
     var deviceName by mutableStateOf<String?>(null); private set
     var bpm by mutableStateOf<Int?>(null); private set
@@ -328,12 +328,22 @@ object LiveHeart {
     }
     private fun stopSteps() { runCatching { appContext.getSystemService(android.hardware.SensorManager::class.java).unregisterListener(stepListener) } }
 
+    private fun bluetoothAllowed(): Boolean {
+        fun has(p: String) = androidx.core.content.ContextCompat.checkSelfPermission(appContext, p) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        return if (Build.VERSION.SDK_INT >= 31) has(android.Manifest.permission.BLUETOOTH_CONNECT) && has(android.Manifest.permission.BLUETOOTH_SCAN)
+               else has(android.Manifest.permission.ACCESS_FINE_LOCATION)
+    }
+
     /** [startedAt]: when an auto-detected walk actually began (before you tapped Track). */
     fun startSession(withGps: Boolean, startedAt: Long? = null) {
         samples = emptyList(); rr.clear(); sessionStart = startedAt ?: System.currentTimeMillis(); recording = true
         if (startedAt == null) preSteps = null
         lastMoveAt = System.currentTimeMillis(); moveAnchor = null; stepsAtLastMove = 0; idleAsked = false; autoStopNote = null
         startSteps()
+        // Join the heart-rate band automatically (e.g. walks started from the notification), if Bluetooth is allowed.
+        if (HEART_RATE_ENABLED && status != Status.CONNECTED && status != Status.RECONNECTING && status != Status.SCANNING && bluetoothAllowed()) {
+            runCatching { savedAddress?.let { connect(it, savedName ?: "your band") } ?: connectFitbitAir() }
+        }
         outOfZoneSince = 0; alertText = null
         gpsPoints = emptyList(); gpsColors = emptyList(); gpsDistance = 0.0; gpsStatus = null
         gpsOn = withGps
