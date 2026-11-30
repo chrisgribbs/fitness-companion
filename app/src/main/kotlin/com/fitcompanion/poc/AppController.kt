@@ -653,11 +653,29 @@ class AppController private constructor(context: Context) {
         return routes.cached(id)?.elevation?.ascentMeters?.let { it to "phone GPS (rough)" }
     }
 
-    /** Fills in climb from routes where the Fitbit gave none (never overrides a measured value). */
+    /**
+     * A real measured climb: from a device with an altimeter. A reported 0 m doesn't count; a Fitbit Air or a phone
+     * app without an altimeter writes 0 for hills too, and that used to wipe out the terrain-map climb.
+     */
+    private fun measuredClimb(a: ActivityRecord): Double? =
+        a.ascentMeters?.takeIf { a.ascentQuality == com.fitcompanion.core.DataQuality.MEASURED && it > 1.0 }
+
+    /** A route this app recorded over the same time as a watch workout (if the watch workout has no route of its own). */
+    private fun overlappingAppRoute(a: ActivityRecord): String? = com.fitcompanion.poc.data.LiveHeart.summaries().firstOrNull { w ->
+        val ws = w.startEpochMs; val we = ws + w.durationSec * 1000L
+        w.routeId != null && ws < a.end.toEpochMilli() && we > a.start.toEpochMilli()
+    }?.routeId
+
+    /** Which route gives this workout its climb: its own, or one this app recorded at the same time. */
+    private fun climbRouteId(a: ActivityRecord): String? =
+        a.id.takeIf { routes.cached(it) != null } ?: overlappingAppRoute(a)
+
+    /** Fills in climb from the terrain map along the route, unless a device with an altimeter measured it. */
     private fun withRouteClimb(list: List<ActivityRecord>): List<ActivityRecord> = list.map { a ->
-        if (a.isDemo || (a.ascentMeters != null && a.ascentQuality == com.fitcompanion.core.DataQuality.MEASURED)) a
-        else routeClimb(a.id)?.let { a.copy(ascentMeters = it.first, ascentQuality = com.fitcompanion.core.DataQuality.ESTIMATED) }
-            ?: if (routes.cached(a.id) != null) a.copy(ascentMeters = null, ascentQuality = com.fitcompanion.core.DataQuality.MISSING) else a
+        if (a.isDemo || measuredClimb(a) != null) a
+        else climbRouteId(a)?.let { rid -> routeClimb(rid)?.let { a.copy(ascentMeters = it.first, ascentQuality = com.fitcompanion.core.DataQuality.ESTIMATED) }
+            ?: a.copy(ascentMeters = null, ascentQuality = com.fitcompanion.core.DataQuality.MISSING) }
+            ?: if (a.ascentMeters != null && a.ascentMeters!! <= 1.0) a.copy(ascentMeters = null, ascentQuality = com.fitcompanion.core.DataQuality.MISSING) else a
     }
     /** True once any workout route is saved on the phone (used to offer the terrain choice on Today). */
     var hasRoutes by mutableStateOf(false); private set
@@ -672,15 +690,20 @@ class AppController private constructor(context: Context) {
     var terrainFailures by mutableStateOf(0); private set
 
     /** Plain-English reason for a workout's climb figure, for the "What's counted" list. */
-    fun climbSource(a: ActivityRecord): String = when {
-        a.ascentMeters != null && a.ascentQuality == com.fitcompanion.core.DataQuality.MEASURED -> "measured by your device"
-        terrain.cached(a.id)?.ascentMeters != null -> "terrain map"
-        routes.cached(a.id) == null -> "no GPS route on this phone yet: open the workout and tap Show route on map"
-        terrainEnabled == true && terrainBusy -> "checking the terrain map…"
-        terrainEnabled == true -> "terrain lookup hasn't worked yet: tap Retry below"
-        terrainEnabled == null -> "turn on the terrain map for climb"
-        a.ascentMeters != null -> "phone GPS (rough)"
-        else -> "GPS altitude too poor to estimate"
+    fun climbSource(a: ActivityRecord): String {
+        val rid = climbRouteId(a)
+        val viaApp = rid != null && rid != a.id
+        return when {
+            measuredClimb(a) != null -> "measured by your device's altimeter"
+            rid != null && terrain.cached(rid)?.ascentMeters != null -> if (viaApp) "terrain map, along the route this app recorded" else "terrain map"
+            rid == null -> "no GPS route for this walk on the phone. Walks your band picks up on its own have no route; " +
+                "start walks from the app (or tap Track on the walk notification) so the hills can be counted"
+            terrainEnabled == true && terrainBusy -> "checking the terrain map…"
+            terrainEnabled == true -> "terrain lookup hasn't worked yet: tap Retry below"
+            terrainEnabled == null -> "turn on the terrain map for climb"
+            a.ascentMeters != null -> "phone GPS (rough)"
+            else -> "GPS altitude too poor to estimate"
+        }
     }
     /** Looks up terrain climb for saved routes that don't have it yet (recent first). */
     fun fetchTerrain() {
@@ -701,7 +724,7 @@ class AppController private constructor(context: Context) {
     /** Quietly picks up routes Health Connect already shares (no prompt) for recent runs and walks. */
     private fun fetchRecentRoutes() {
         val since = java.time.Instant.now().minus(java.time.Duration.ofDays(60))
-        val todo = activities.filter { !it.isDemo && it.ascentMeters == null && it.start.isAfter(since) &&
+        val todo = activities.filter { !it.isDemo && measuredClimb(it) == null && it.start.isAfter(since) &&
             (it.kind == com.fitcompanion.core.ActivityKind.RUN || it.kind == com.fitcompanion.core.ActivityKind.WALK) && routes.cached(it.id) == null }.take(40)
         if (todo.isEmpty()) { hasRoutes = hasRoutes || activities.any { routes.cached(it.id) != null }; fetchTerrain(); return }
         appScope.launch {
