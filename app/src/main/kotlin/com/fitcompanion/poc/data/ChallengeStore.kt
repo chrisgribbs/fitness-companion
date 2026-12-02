@@ -32,7 +32,7 @@ class ChallengeStore(context: Context) {
 
     private fun toJson(c: ChallengeDefinition) = JSONObject()
         .put("id", c.id).put("name", c.name).put("metric", c.metric.name).put("goal", c.goalMeters)
-        .put("runs", c.includeRuns).put("walks", c.includeWalks).put("start", c.startDate.toString())
+        .put("runs", c.includeRuns).put("walks", c.includeWalks).put("start", c.startDate.toString()).put("allDay", c.countAllDay)
         .put("description", c.description).put("ai", c.createdByAi).put("preset", c.presetId).put("credit", c.credit).put("startedAt", c.startedAt?.toString() ?: "")
         .put("plan", c.plan?.let { p -> org.json.JSONObject().put("distance", p.distance.name).put("level", p.level.name)
             .put("event", p.eventDate.toString()).put("name", p.eventName).put("url", p.eventUrl).put("start", p.startDate.toString()) } ?: org.json.JSONObject.NULL)
@@ -47,6 +47,7 @@ class ChallengeStore(context: Context) {
         return ChallengeDefinition(
             id = o.getString("id"), name = o.getString("name"), metric = ChallengeMetric.valueOf(o.getString("metric")),
             goalMeters = o.getDouble("goal"), includeRuns = o.getBoolean("runs"), includeWalks = o.getBoolean("walks"),
+            countAllDay = o.optBoolean("allDay", true),
             startDate = LocalDate.parse(o.getString("start")),
             route = (0 until r.length()).map { r.getJSONObject(it).let { w -> Waypoint(w.getString("n"), w.getDouble("lat"), w.getDouble("lon")) } },
             milestones = (0 until m.length()).map { m.getJSONObject(it).let { x -> Milestone(x.getString("n"), x.getDouble("at")) } },

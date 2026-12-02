@@ -248,7 +248,7 @@ private fun ChallengeCard(app: AppController, c: ChallengeDefinition, p: Challen
                 if (c.createdByAi) Tag("AI-DESIGNED", Palette.Volt)
             }
             Text(c.name.uppercase(), style = MaterialTheme.typography.headlineMedium)
-            Text(listOfNotNull(if (c.includeRuns) "Runs" else null, if (c.includeWalks) "Walks" else null).joinToString(" + ") +
+            Text((if (c.usesAllDay) "Every step (all-day distance)" else listOfNotNull(if (c.includeRuns) "Runs" else null, if (c.includeWalks) "Walks" else null).joinToString(" + ")) +
                 " · since " + (c.startedAt?.atZone(app.zone)?.format(DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a"))
                     ?: c.startDate.format(DateTimeFormatter.ofPattern("d MMM yyyy"))),
                 style = MaterialTheme.typography.bodySmall, color = Palette.TextDim)
@@ -324,6 +324,16 @@ private fun ChallengeCard(app: AppController, c: ChallengeDefinition, p: Challen
             }
             WeeklyBars(p, accent)
             DayByDay(p, c.metric == ChallengeMetric.ASCENT)
+            if (c.metric == ChallengeMetric.DISTANCE && c.plan == null && c.includeWalks) {
+                Eyebrow("What counts")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChoiceChip("Every step", c.countAllDay, onClick = { app.setCountAllDay(c, true) })
+                    ChoiceChip("Recorded workouts only", !c.countAllDay, onClick = { app.setCountAllDay(c, false) })
+                }
+                Text(if (c.countAllDay) "Counts your whole day's distance, as Google Health shows it, from the day you started. Workouts are part of that total, so nothing is counted twice."
+                     else "Counts only walks and runs recorded as workouts (by your band, Google Health or this app).",
+                    style = MaterialTheme.typography.bodySmall, color = Palette.TextDim)
+            }
 
             p.next?.let { n ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.SurfaceHigh).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {

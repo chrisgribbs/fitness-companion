@@ -12,6 +12,8 @@ data class DailyMetric(
     val restingHeartRate: Int? = null,
     val hrvMillis: Double? = null,
     val sleepMinutes: Int? = null,
+    /** All-day distance (every step), as Google Health / Fitbit totals it. */
+    val distanceMeters: Double? = null,
 )
 
 /**

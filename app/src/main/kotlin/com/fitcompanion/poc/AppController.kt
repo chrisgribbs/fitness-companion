@@ -57,7 +57,7 @@ class AppController private constructor(context: Context) {
     var challenges by mutableStateOf(store.load()); private set
 
     fun progressOf(c: ChallengeDefinition): ChallengeProgress =
-        ChallengeEngine.progress(c, activities, LocalDate.now(zone), zone, weekStartsOn)
+        ChallengeEngine.progress(c, activities, LocalDate.now(zone), zone, weekStartsOn, daily)
 
     suspend fun refresh() = work("Syncing…") {
         if (useDemoData) {
@@ -149,7 +149,8 @@ class AppController private constructor(context: Context) {
         val c = cloud.associateBy { it.date }; val h = hc.associateBy { it.date }
         return (c.keys + h.keys).sorted().map { d ->
             val a = c[d]; val b = h[d]
-            DailyMetric(d, a?.steps ?: b?.steps, a?.restingHeartRate ?: b?.restingHeartRate, a?.hrvMillis ?: b?.hrvMillis, a?.sleepMinutes ?: b?.sleepMinutes)
+            DailyMetric(d, a?.steps ?: b?.steps, a?.restingHeartRate ?: b?.restingHeartRate, a?.hrvMillis ?: b?.hrvMillis, a?.sleepMinutes ?: b?.sleepMinutes,
+                b?.distanceMeters ?: a?.distanceMeters)
         }
     }
 
@@ -291,6 +292,9 @@ class AppController private constructor(context: Context) {
         }
         challenges = store.load()
     }
+
+    /** Every step (all-day distance) or recorded workouts only, for a distance journey. */
+    fun setCountAllDay(c: ChallengeDefinition, allDay: Boolean) = save(c.copy(countAllDay = allDay))
 
     /** Start a finished challenge again as a new one; the finished one stays in your accomplishments. */
     fun doAgain(c: ChallengeDefinition) {

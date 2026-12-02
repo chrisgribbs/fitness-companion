@@ -50,7 +50,11 @@ data class ChallengeDefinition(
      * it are older than the health data the phone keeps.
      */
     val completion: Completion? = null,
+    /** Distance journeys: count your whole day's distance (every step), not just recorded workouts. */
+    val countAllDay: Boolean = true,
 ) {
+    /** All-day distance applies to distance challenges that include walks (not run-only goals or training plans). */
+    val usesAllDay get() = countAllDay && metric == ChallengeMetric.DISTANCE && plan == null && includeWalks
     /** The week-by-week schedule, for training-plan challenges. */
     val trainingPlan: TrainingPlan? by lazy {
         plan?.let { TrainingPlans.build(it.distance, it.level, it.eventDate, it.startDate, it.eventName, it.eventUrl) }
@@ -139,16 +143,22 @@ data class ChallengeProgress(
 object ChallengeEngine {
 
     fun progress(def: ChallengeDefinition, activities: List<ActivityRecord>, today: LocalDate, zone: ZoneId,
-                 weekStartsOn: DayOfWeek = DayOfWeek.MONDAY): ChallengeProgress {
+                 weekStartsOn: DayOfWeek = DayOfWeek.MONDAY, daily: List<DailyMetric> = emptyList()): ChallengeProgress {
+        // Every-step journeys count each day's total distance (workouts are already part of it, so nothing is counted twice).
+        val allDay = def.usesAllDay && daily.any { it.distanceMeters != null }
+        val source = if (allDay) daily.filter { it.distanceMeters != null && it.distanceMeters > 0 }.map { d ->
+            val noon = d.date.atTime(12, 0).atZone(zone).toInstant()
+            ActivityRecord("day-${d.date}", ActivityKind.WALK, noon, noon.plusSeconds(1), d.distanceMeters, null)
+        } else activities
         fun dateOf(a: ActivityRecord) = a.start.atZone(zone).toLocalDate()
         fun valueOf(a: ActivityRecord) = when (def.metric) {
             ChallengeMetric.DISTANCE -> a.distanceMeters
             ChallengeMetric.ASCENT -> a.ascentMeters
         }
 
-        val matching = activities
-            .filter { def.counts(it.kind) && !dateOf(it).isBefore(def.startDate) && !dateOf(it).isAfter(today) && !def.isPausedAt(it.start)
-                && (def.startedAt == null || !it.start.isBefore(def.startedAt)) }
+        val matching = source
+            .filter { (allDay || def.counts(it.kind)) && !dateOf(it).isBefore(def.startDate) && !dateOf(it).isAfter(today) && !def.isPausedAt(it.start)
+                && (allDay || def.startedAt == null || !it.start.isBefore(def.startedAt)) }
             .sortedBy { it.start }
         val withValue = matching.filter { valueOf(it) != null }
         val counted = withValue.sumOf { valueOf(it)!! }

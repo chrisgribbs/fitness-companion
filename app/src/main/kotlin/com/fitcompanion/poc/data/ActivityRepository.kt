@@ -261,6 +261,17 @@ class ActivityRepository(private val context: Context) {
             ).associate { it.startTime.toLocalDate() to it.result[StepsRecord.COUNT_TOTAL] }
         } else emptyMap()
 
+        // All-day distance (every step), from the same source as the Google Health app when it's there.
+        val distance = if (can(DistanceRecord::class)) runCatching {
+            val origins = client.aggregate(AggregateRequest(setOf(DistanceRecord.DISTANCE_TOTAL), instantRange)).dataOrigins.map { it.packageName }.toSet()
+            val origin = PREFERRED_SLEEP_SOURCES.firstOrNull { it in origins }
+                ?: origins.firstOrNull { "fitbit" in it.lowercase() || it.startsWith("com.google.android.apps.health") }
+            client.aggregateGroupByPeriod(
+                AggregateGroupByPeriodRequest(setOf(DistanceRecord.DISTANCE_TOTAL), range, Period.ofDays(1),
+                    dataOriginFilter = origin?.let { setOf(androidx.health.connect.client.records.metadata.DataOrigin(it)) } ?: emptySet()),
+            ).associate { it.startTime.toLocalDate() to it.result[DistanceRecord.DISTANCE_TOTAL]?.inMeters }
+        }.getOrDefault(emptyMap()) else emptyMap()
+
         val rhr = if (can(RestingHeartRateRecord::class)) client.readRecords(ReadRecordsRequest(RestingHeartRateRecord::class, instantRange, pageSize = 1000))
             .records.associate { it.time.atZone(zone).toLocalDate() to it.beatsPerMinute.toInt() } else emptyMap()
 
@@ -289,7 +300,7 @@ class ActivityRepository(private val context: Context) {
 
         return (0 until days).map { i ->
             val d = start.plusDays(i.toLong())
-            DailyMetric(d, steps[d], rhr[d], hrv[d], sleep[d])
+            DailyMetric(d, steps[d], rhr[d], hrv[d], sleep[d], distance[d])
         }
     }
 }
