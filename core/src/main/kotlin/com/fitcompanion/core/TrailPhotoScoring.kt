@@ -29,14 +29,15 @@ object TrailPhotoScoring {
      * Score a candidate: higher is better, null means don't use it.
      * [text] is the file title, description and categories joined together.
      */
-    fun score(text: String, width: Int, height: Int, distanceMeters: Double): Int? {
+    /** [requireScenery] = false for photos picked by editors to show the place (a Wikipedia article's main photo). */
+    fun score(text: String, width: Int, height: Int, distanceMeters: Double, requireScenery: Boolean = true): Int? {
         if (width <= 0 || height <= 0) return null
         if (width < 800) return null                       // too small to look good full-width
         if (height > width) return null                    // portrait shots are rarely scenery
         if (reject.containsMatchIn(text)) return null
         val t = text.lowercase()
         val hits = good.count { t.contains(it) }
-        if (hits == 0) return null                         // nothing says it's the walk; better no photo than a random one
+        if (hits == 0 && requireScenery) return null       // nothing says it's the walk; better no photo than a random one
         val closeness = when {
             distanceMeters < 150 -> 3
             distanceMeters < 400 -> 2

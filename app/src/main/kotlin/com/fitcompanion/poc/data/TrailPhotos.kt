@@ -122,7 +122,7 @@ class TrailPhotos(private val context: Context) {
                 val (dist, article) = near[title] ?: return@forEach
                 val text = listOfNotNull(title, m("ObjectName"), m("ImageDescription"), m("Categories"), article).joinToString(" | ")
                 // A Wikipedia article's main photo is chosen by editors, so it gets a small boost.
-                val score = (com.fitcompanion.core.TrailPhotoScoring.score(text, ii.optInt("width"), ii.optInt("height"), dist) ?: return@forEach) +
+                val score = (com.fitcompanion.core.TrailPhotoScoring.score(text, ii.optInt("width"), ii.optInt("height"), dist, requireScenery = article == null) ?: return@forEach) +
                     (if (article != null) 2 else 0)
                 val url = ii.optString("thumburl").ifBlank { return@forEach }
                 val src = if (article != null) Source.WIKIPEDIA else Source.WIKIMEDIA
