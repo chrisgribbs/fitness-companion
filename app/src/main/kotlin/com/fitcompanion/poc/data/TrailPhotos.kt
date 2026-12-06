@@ -12,19 +12,20 @@ import java.net.URL
 import java.net.URLEncoder
 
 /**
- * A picture of the spot you've reached on a virtual walk.
+ * Pictures of the spot you've reached on a virtual walk, from several free sources, best first:
+ *  1. Wikimedia Commons: geotagged photos within 1.5 km.
+ *  2. Wikipedia: the main photo of nearby articles (lookouts, beaches, parks, towns), if it's freely licensed on Commons.
+ *  3. Openverse: 600 million+ openly licensed photos, including Creative Commons Flickr photos, searched by the
+ *     stage's name (no key; Openverse's anonymous limit is fine for one person).
+ *  4. Google Street View (optional, your own key).
+ * Every candidate goes through the same "scenery only" check (no birds, people, plants…) and is ranked together;
+ * "Next photo" steps through the rest. Credits and licences are shown as the licences require. Photos are cached.
  *
- * 1. Wikimedia Commons (free, no key): the nearest geotagged photo within 2 km, with its
- *    author and licence shown as the licence requires. Cached on the phone.
- * 2. Google Street View (optional, your own key): used when Commons has nothing nearby, or when
- *    you choose it. Uses the free metadata check first, so a paid image is only requested when one
- *    exists. Not cached to disk, in line with Google's terms.
- *
- * Only the trail position is sent (a point on the Sunshine Coast), never your real location.
+ * Only the trail position and the stage's name are sent, never your real location.
  */
 class TrailPhotos(private val context: Context) {
 
-    enum class Source { WIKIMEDIA, STREET_VIEW }
+    enum class Source(val label: String) { WIKIMEDIA("Wikimedia Commons"), WIKIPEDIA("Wikipedia"), OPENVERSE("Openverse"), STREET_VIEW("Google Street View") }
 
     data class Photo(
         val bitmap: Bitmap,
@@ -33,71 +34,139 @@ class TrailPhotos(private val context: Context) {
         val credit: String,
         val title: String?,
         val distanceMeters: Double?,
+        /** Which of how many photos found for this spot. */
+        val index: Int = 0,
+        val count: Int = 1,
     )
+
+    /** A photo we could show, before downloading it. */
+    private data class Candidate(val url: String, val source: Source, val credit: String, val title: String?, val distanceMeters: Double?,
+                                 val score: Int, val cacheName: String)
 
     private val ua = "FitnessCompanionPersonal/0.1 (github.com/chrisgribbs/fitness-companion)"
     private val cacheDir = File(context.cacheDir, "trail-photos").apply { mkdirs() }
-    private val memory = mutableMapOf<String, Photo?>()
+    private val lists = mutableMapOf<String, List<Candidate>>()
 
-    fun clearCache() { memory.clear(); cacheDir.listFiles()?.forEach { it.delete() } }
+    fun clearCache() { lists.clear(); cacheDir.listFiles()?.forEach { it.delete() } }
 
-    /** Wikimedia first, then Street View if a key is set. Null if neither has anything. */
-    suspend fun near(lat: Double, lon: Double, googleKey: String?, prefer: Source = Source.WIKIMEDIA): Photo? {
-        val order = if (prefer == Source.STREET_VIEW) listOf(Source.STREET_VIEW, Source.WIKIMEDIA) else listOf(Source.WIKIMEDIA, Source.STREET_VIEW)
-        for (s in order) {
-            val p = when (s) {
-                Source.WIKIMEDIA -> runCatching { wikimedia(lat, lon) }.getOrNull()
-                Source.STREET_VIEW -> if (googleKey.isNullOrBlank()) null else runCatching { streetView(lat, lon, googleKey) }.getOrNull()
-            }
-            if (p != null) return p
+    /**
+     * Photo number [index] for this spot (wraps round). With a Google key and [prefer] = STREET_VIEW, Street View
+     * comes first. [placeName] (the stage's name) lets Openverse search by name.
+     */
+    suspend fun near(lat: Double, lon: Double, googleKey: String?, prefer: Source = Source.WIKIMEDIA,
+                     placeName: String? = null, index: Int = 0): Photo? {
+        val sv = if (!googleKey.isNullOrBlank() && prefer == Source.STREET_VIEW) runCatching { streetView(lat, lon, googleKey) }.getOrNull() else null
+        val web = candidates(lat, lon, placeName)
+        val total = web.size + (if (sv != null) 1 else 0)
+        if (total == 0) return if (!googleKey.isNullOrBlank()) runCatching { streetView(lat, lon, googleKey) }.getOrNull() else null
+        var i = ((index % total) + total) % total
+        if (sv != null) { if (i == 0) return sv.copy(index = 0, count = total); i -= 1 }
+        // Try this one, then the next few if a download fails.
+        for (k in 0 until minOf(4, web.size)) {
+            val c = web[(i + k) % web.size]
+            val bmp = runCatching { bitmap(c) }.getOrNull() ?: continue
+            return Photo(bmp, c.source, c.credit, c.title, c.distanceMeters, (i + k) % web.size + (if (sv != null) 1 else 0), total)
         }
         return null
     }
 
-    // ---- Wikimedia Commons ----------------------------------------------------------------------
+    private suspend fun candidates(lat: Double, lon: Double, placeName: String?): List<Candidate> = withContext(Dispatchers.IO) {
+        val key = "c3:%.3f,%.3f:%s".format(lat, lon, placeName.orEmpty())
+        lists[key]?.let { return@withContext it }
+        val all = (runCatching { commonsAndWikipedia(lat, lon) }.getOrDefault(emptyList()) +
+            (placeName?.let { runCatching { openverse(it) }.getOrDefault(emptyList()) } ?: emptyList()))
+            .distinctBy { it.url }.sortedByDescending { it.score }.take(12)
+        lists[key] = all
+        all
+    }
 
-    private suspend fun wikimedia(lat: Double, lon: Double): Photo? = withContext(Dispatchers.IO) {
-        val key = "wm2:%.4f,%.4f".format(lat, lon)
-        if (memory.containsKey(key)) return@withContext memory[key]
+    private fun clean(s: String?) = s?.replace(Regex("<[^>]*>"), " ")?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+
+    // ---- Wikimedia Commons + Wikipedia lead images ------------------------------------------------
+
+    private fun commonsAndWikipedia(lat: Double, lon: Double): List<Candidate> {
         val api = "https://commons.wikimedia.org/w/api.php"
-        val geo = getJson("$api?action=query&list=geosearch&gscoord=$lat%7C$lon&gsradius=1500&gsnamespace=6&gslimit=50&format=json")
-        val hits = geo.optJSONObject("query")?.optJSONArray("geosearch") ?: return@withContext null
-        val candidates = (0 until hits.length()).map { hits.getJSONObject(it) }
-            .filter { it.optString("title").lowercase().let { t -> t.endsWith(".jpg") || t.endsWith(".jpeg") } }
-        if (candidates.isEmpty()) { memory[key] = null; return@withContext null }
-        val titles = candidates.joinToString("|") { it.getString("title") }
-        val info = getJson("$api?action=query&prop=imageinfo&iiprop=url%7Csize%7Cextmetadata&iiurlwidth=1200&iiextmetadatafilter=" +
-            enc("ObjectName|ImageDescription|Categories|Artist|LicenseShortName") + "&format=json&titles=" + enc(titles))
-        val pages = info.optJSONObject("query")?.optJSONObject("pages") ?: return@withContext null
-        val byTitle = pages.keys().asSequence().map { pages.getJSONObject(it) }.associateBy { it.optString("title") }
-
-        // Score every candidate: scenery of the walk only (no birds, flowers, people…), landscape, close by.
-        val ranked = candidates.mapNotNull { c ->
-            val ii = byTitle[c.getString("title")]?.optJSONArray("imageinfo")?.optJSONObject(0) ?: return@mapNotNull null
-            val meta = ii.optJSONObject("extmetadata")
-            fun m(k: String) = meta?.optJSONObject(k)?.optString("value")?.replace(Regex("<[^>]*>"), " ")?.trim().orEmpty()
-            val text = listOf(c.getString("title"), m("ObjectName"), m("ImageDescription"), m("Categories")).joinToString(" | ")
-            val score = com.fitcompanion.core.TrailPhotoScoring.score(text, ii.optInt("width"), ii.optInt("height"), c.optDouble("dist"))
-                ?: return@mapNotNull null
-            Triple(score, c, ii)
-        }.sortedByDescending { it.first }
-
-        for ((_, c, ii) in ranked.take(3)) {
-            val url = ii.optString("thumburl").ifBlank { continue }
-            val meta = ii.optJSONObject("extmetadata")
-            fun m(k: String) = meta?.optJSONObject(k)?.optString("value")?.replace(Regex("<[^>]*>"), "")?.trim().orEmpty()
-            val author = m("Artist").ifBlank { "Unknown author" }
-            val license = m("LicenseShortName").ifBlank { "see Wikimedia Commons" }
-            val file = File(cacheDir, c.getString("pageid") + ".jpg")
-            if (!file.exists()) download(url, emptyMap())?.let { file.writeBytes(it) }
-            val bmp = BitmapFactory.decodeFile(file.path) ?: continue
-            val title = m("ObjectName").ifBlank { c.getString("title").removePrefix("File:").substringBeforeLast('.') }
-            val photo = Photo(bmp, Source.WIKIMEDIA, "Photo: $author · $license · Wikimedia Commons", title, c.optDouble("dist"))
-            memory[key] = photo
-            return@withContext photo
+        // Geotagged Commons photos near the spot.
+        val geo = getJson("$api?action=query&list=geosearch&gscoord=$lat%7C$lon&gsradius=1500&gsnamespace=6&gslimit=40&format=json")
+        val near = mutableMapOf<String, Pair<Double, String?>>() // file title -> (distance, article it illustrates)
+        geo.optJSONObject("query")?.optJSONArray("geosearch")?.let { a ->
+            for (k in 0 until a.length()) a.getJSONObject(k).let { near[it.getString("title")] = it.optDouble("dist") to null }
         }
-        memory[key] = null
-        null
+        // Main photos of nearby Wikipedia articles (often the best scenic shot of a lookout, beach or park).
+        runCatching {
+            val wp = getJson("https://en.wikipedia.org/w/api.php?action=query&generator=geosearch&ggscoord=$lat%7C$lon&ggsradius=5000&ggslimit=15" +
+                "&prop=pageimages%7Ccoordinates&piprop=name&format=json")
+            val pages = wp.optJSONObject("query")?.optJSONObject("pages")
+            pages?.keys()?.forEach { id ->
+                val pg = pages.getJSONObject(id)
+                val img = pg.optString("pageimage").ifBlank { null } ?: return@forEach
+                val c = pg.optJSONArray("coordinates")?.optJSONObject(0)
+                val d = if (c != null) com.fitcompanion.core.Geo.haversineMeters(lat, lon, c.getDouble("lat"), c.getDouble("lon")) else 3000.0
+                near.putIfAbsent("File:" + img.replace('_', ' '), d to pg.optString("title"))
+            }
+        }
+        val titles = near.keys.filter { it.lowercase().let { t -> t.endsWith(".jpg") || t.endsWith(".jpeg") } }
+        if (titles.isEmpty()) return emptyList()
+        val out = mutableListOf<Candidate>()
+        titles.chunked(45).forEach { chunk ->
+            // Only freely licensed files on Commons come back; Wikipedia-only (non-free) images are skipped.
+            val info = getJson("$api?action=query&prop=imageinfo&iiprop=url%7Csize%7Cextmetadata&iiurlwidth=1200&iiextmetadatafilter=" +
+                enc("ObjectName|ImageDescription|Categories|Artist|LicenseShortName") + "&format=json&titles=" + enc(chunk.joinToString("|")))
+            val pages = info.optJSONObject("query")?.optJSONObject("pages") ?: return@forEach
+            pages.keys().forEach { id ->
+                val pg = pages.getJSONObject(id)
+                val title = pg.optString("title")
+                val ii = pg.optJSONArray("imageinfo")?.optJSONObject(0) ?: return@forEach
+                val meta = ii.optJSONObject("extmetadata")
+                fun m(k: String) = clean(meta?.optJSONObject(k)?.optString("value"))
+                val (dist, article) = near[title] ?: return@forEach
+                val text = listOfNotNull(title, m("ObjectName"), m("ImageDescription"), m("Categories"), article).joinToString(" | ")
+                // A Wikipedia article's main photo is chosen by editors, so it gets a small boost.
+                val score = (com.fitcompanion.core.TrailPhotoScoring.score(text, ii.optInt("width"), ii.optInt("height"), dist) ?: return@forEach) +
+                    (if (article != null) 2 else 0)
+                val url = ii.optString("thumburl").ifBlank { return@forEach }
+                val src = if (article != null) Source.WIKIPEDIA else Source.WIKIMEDIA
+                out += Candidate(url, src, "Photo: ${m("Artist").ifBlank { "Unknown author" }} · ${m("LicenseShortName").ifBlank { "see Wikimedia Commons" }} · Wikimedia Commons",
+                    article ?: m("ObjectName").ifBlank { title.removePrefix("File:").substringBeforeLast('.') }, dist, score, "wm-" + pg.optString("pageid"))
+            }
+        }
+        return out
+    }
+
+    // ---- Openverse (incl. Creative Commons Flickr photos) -----------------------------------------
+
+    private fun openverse(placeName: String): List<Candidate> {
+        val q = placeName.replace(Regex("\\(.*?\\)"), "").trim().ifBlank { return emptyList() }
+        val r = getJson("https://api.openverse.org/v1/images/?q=" + enc(q) + "&page_size=20&excluded_source=wikimedia&mature=false")
+        val res = r.optJSONArray("results") ?: return emptyList()
+        val words = q.lowercase().split(Regex("[^a-z]+")).filter { it.length >= 4 }
+        return (0 until res.length()).mapNotNull { k ->
+            val o = res.getJSONObject(k)
+            val title = clean(o.optString("title"))
+            val tags = o.optJSONArray("tags")?.let { t -> (0 until t.length()).joinToString(" ") { t.getJSONObject(it).optString("name") } }.orEmpty()
+            val text = "$title | $tags"
+            // Must actually be about this place: the title or tags mention the name.
+            if (words.isNotEmpty() && words.none { text.lowercase().contains(it) }) return@mapNotNull null
+            // No location from Openverse, so it ranks below geotagged photos of similar quality.
+            val score = com.fitcompanion.core.TrailPhotoScoring.score(text, o.optInt("width"), o.optInt("height"), 2500.0) ?: return@mapNotNull null
+            val lic = o.optString("license").let { l -> when (l) { "cc0" -> "CC0"; "pdm" -> "Public domain"; else -> "CC " + l.uppercase() } } +
+                o.optString("license_version").let { if (it.isBlank() || it == "N/A") "" else " $it" }
+            val from = o.optString("source").replaceFirstChar { it.uppercase() }
+            Candidate(o.optString("url").ifBlank { return@mapNotNull null }, Source.OPENVERSE,
+                "Photo: ${o.optString("creator").ifBlank { "Unknown author" }} · $lic · $from via Openverse", title.ifBlank { q }, null, score,
+                "ov-" + o.optString("id"))
+        }
+    }
+
+    /** Downloads (once) and decodes a candidate, scaled to about 1200 px wide. */
+    private suspend fun bitmap(c: Candidate): Bitmap? = withContext(Dispatchers.IO) {
+        val file = File(cacheDir, c.cacheName + ".jpg")
+        if (!file.exists()) download(c.url, emptyMap())?.let { file.writeBytes(it) } ?: return@withContext null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= 1200) sample *= 2
+        BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
     // ---- Google Street View ---------------------------------------------------------------------

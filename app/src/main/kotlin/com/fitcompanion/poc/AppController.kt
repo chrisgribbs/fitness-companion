@@ -261,9 +261,10 @@ class AppController private constructor(context: Context) {
         else mapsKeyMessage = "Not saved: $problem"
     }
     fun removeMapsKey() { secrets.remove(MAPS_KEY); hasMapsKey = false; mapsKeyMessage = "Key removed from this phone." }
-    suspend fun photoAt(lat: Double, lon: Double, streetViewFirst: Boolean = false) = runCatching {
+    suspend fun photoAt(lat: Double, lon: Double, streetViewFirst: Boolean = false, placeName: String? = null, index: Int = 0) = runCatching {
         trailPhotos.near(lat, lon, secrets.get(MAPS_KEY),
-            if (streetViewFirst) com.fitcompanion.poc.data.TrailPhotos.Source.STREET_VIEW else com.fitcompanion.poc.data.TrailPhotos.Source.WIKIMEDIA)
+            if (streetViewFirst) com.fitcompanion.poc.data.TrailPhotos.Source.STREET_VIEW else com.fitcompanion.poc.data.TrailPhotos.Source.WIKIMEDIA,
+            placeName, index)
     }.getOrNull()
 
     fun save(c: ChallengeDefinition) { store.upsert(c); challenges = store.load() }

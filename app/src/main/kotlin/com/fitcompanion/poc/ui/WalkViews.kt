@@ -87,15 +87,16 @@ fun TrailPhotoPanel(app: AppController, lat: Double, lon: Double, label: String)
     var photo by remember(lat, lon) { mutableStateOf<TrailPhotos.Photo?>(null) }
     var loading by remember(lat, lon) { mutableStateOf(false) }
     var asked by remember(lat, lon) { mutableStateOf(false) }
-    var tried by remember(lat, lon) { mutableStateOf(false) }
+    var index by remember(lat, lon) { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
-    fun load(streetView: Boolean) = scope.launch {
+    // The stage's name (without "(start)" etc.) lets Openverse find photos of the place by name.
+    val place = label.replace(Regex("\\(.*?\\)"), "").trim().takeIf { it.isNotBlank() && !it.equals("You are here", true) }
+    fun load(i: Int) = scope.launch {
         asked = true; loading = true
-        photo = app.photoAt(lat, lon, streetView); loading = false; tried = true
+        photo = app.photoAt(lat, lon, app.hasMapsKey, place, i) ?: photo; loading = false
     }
     // Rounded to ~100 m so a tiny step forward doesn't fetch a new picture.
-    // Google Street View first when you've added a key (it shows the actual path); otherwise the best web photo.
-    LaunchedEffect("%.3f,%.3f".format(lat, lon), app.hasMapsKey) { load(app.hasMapsKey) }
+    LaunchedEffect("%.3f,%.3f".format(lat, lon), app.hasMapsKey) { index = 0; load(0) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Eyebrow("What it looks like here · $label")
@@ -105,21 +106,22 @@ fun TrailPhotoPanel(app: AppController, lat: Double, lon: Double, label: String)
                 modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(18.dp)))
             Text(listOfNotNull(
                 p.distanceMeters?.let { "About ${meters(it)} from your spot" },
-                if (p.source == TrailPhotos.Source.STREET_VIEW) "Google Street View" else p.title,
+                if (p.source == TrailPhotos.Source.STREET_VIEW) null else p.title,
+                p.source.label,
             ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Palette.TextDim)
             Text(p.credit, style = MaterialTheme.typography.labelSmall, color = Palette.TextDim)
-            if (app.hasMapsKey) GhostButton(if (p.source == TrailPhotos.Source.WIKIMEDIA) "Show Street View instead" else "Show a web photo instead",
-                icon = Icons.Rounded.Photo, onClick = { load(p.source == TrailPhotos.Source.WIKIMEDIA) }, enabled = !loading)
+            if (p.count > 1) GhostButton(if (loading) "Loading…" else "Next photo (${p.index + 1} of ${p.count})", icon = Icons.Rounded.Photo,
+                onClick = { index = p.index + 1; load(index) }, enabled = !loading)
         } else {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 7f).clip(RoundedCornerShape(18.dp)).background(Palette.SurfaceHigh).padding(16.dp),
                 contentAlignment = Alignment.Center) {
                 Text(when {
-                    loading || !asked -> "Finding a photo near $label…"
-                    else -> "No photo of the track itself near this spot yet." + if (!app.hasMapsKey) " Add a Google Street View key in Setup to see the actual path." else ""
+                    loading || !asked -> "Finding photos near $label…"
+                    else -> "No photos of this spot found on Wikimedia, Wikipedia or Openverse." + if (!app.hasMapsKey) " A Google Street View key in Setup can fill the gaps." else ""
                 }, style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim)
             }
         }
-        Text("To find a photo, only this point on the trail is sent (to Wikimedia Commons${if (app.hasMapsKey) " or Google" else ""}), never your real location or health data.",
+        Text("To find photos, only this point on the trail and its name are sent (to Wikimedia, Wikipedia and Openverse${if (app.hasMapsKey) ", and Google" else ""}), never your real location or health data.",
             style = MaterialTheme.typography.labelSmall, color = Palette.TextDim)
     }
 }
