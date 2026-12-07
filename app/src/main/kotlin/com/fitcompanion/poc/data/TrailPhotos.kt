@@ -13,10 +13,11 @@ import java.net.URLEncoder
 
 /**
  * Pictures of the spot you've reached on a virtual walk, from several free sources, best first:
- *  1. Wikimedia Commons: geotagged photos within 1.5 km.
+ *  Closest first: photos within 500 m; only if there are none, within 1 km; never further.
+ *  1. Wikimedia Commons: geotagged photos.
  *  2. Wikipedia: the main photo of nearby articles (lookouts, beaches, parks, towns), if it's freely licensed on Commons.
- *  3. Openverse: 600 million+ openly licensed photos, including Creative Commons Flickr photos, searched by the
- *     stage's name (no key; Openverse's anonymous limit is fine for one person).
+ *  3. Only if nothing is within 1 km: Openverse (openly licensed photos incl. Creative Commons Flickr), searched by the
+ *     stage's name and labelled "exact spot unknown".
  *  4. Google Street View (optional, your own key).
  * Every candidate goes through the same "scenery only" check (no birds, people, plants…) and is ranked together;
  * "Next photo" steps through the rest. Credits and licences are shown as the licences require. Photos are cached.
@@ -73,9 +74,13 @@ class TrailPhotos(private val context: Context) {
     private suspend fun candidates(lat: Double, lon: Double, placeName: String?): List<Candidate> = withContext(Dispatchers.IO) {
         val key = "c3:%.3f,%.3f:%s".format(lat, lon, placeName.orEmpty())
         lists[key]?.let { return@withContext it }
-        val all = (runCatching { commonsAndWikipedia(lat, lon) }.getOrDefault(emptyList()) +
-            (placeName?.let { runCatching { openverse(it) }.getOrDefault(emptyList()) } ?: emptyList()))
-            .distinctBy { it.url }.sortedByDescending { it.score }.take(12)
+        // Closest photos win: within 500 m if there are any; otherwise within 1 km. Nothing further away.
+        val geo = runCatching { commonsAndWikipedia(lat, lon) }.getOrDefault(emptyList()).distinctBy { it.url }
+        val close = geo.filter { (it.distanceMeters ?: 9e9) <= NEAR_M }
+        val ok = close.ifEmpty { geo.filter { (it.distanceMeters ?: 9e9) <= MAX_M } }
+        // Only if nothing at all is within 1 km: a photo of the place by name (its exact spot unknown), clearly labelled.
+        val all = (if (ok.isNotEmpty()) ok else placeName?.let { runCatching { openverse(it) }.getOrDefault(emptyList()) } ?: emptyList())
+            .sortedWith(compareBy<Candidate> { it.distanceMeters ?: 9e9 }.thenByDescending { it.score }).take(12)
         lists[key] = all
         all
     }
@@ -87,21 +92,21 @@ class TrailPhotos(private val context: Context) {
     private fun commonsAndWikipedia(lat: Double, lon: Double): List<Candidate> {
         val api = "https://commons.wikimedia.org/w/api.php"
         // Geotagged Commons photos near the spot.
-        val geo = getJson("$api?action=query&list=geosearch&gscoord=$lat%7C$lon&gsradius=1500&gsnamespace=6&gslimit=40&format=json")
+        val geo = getJson("$api?action=query&list=geosearch&gscoord=$lat%7C$lon&gsradius=1000&gsnamespace=6&gslimit=50&format=json")
         val near = mutableMapOf<String, Pair<Double, String?>>() // file title -> (distance, article it illustrates)
         geo.optJSONObject("query")?.optJSONArray("geosearch")?.let { a ->
             for (k in 0 until a.length()) a.getJSONObject(k).let { near[it.getString("title")] = it.optDouble("dist") to null }
         }
         // Main photos of nearby Wikipedia articles (often the best scenic shot of a lookout, beach or park).
         runCatching {
-            val wp = getJson("https://en.wikipedia.org/w/api.php?action=query&generator=geosearch&ggscoord=$lat%7C$lon&ggsradius=5000&ggslimit=15" +
+            val wp = getJson("https://en.wikipedia.org/w/api.php?action=query&generator=geosearch&ggscoord=$lat%7C$lon&ggsradius=1000&ggslimit=15" +
                 "&prop=pageimages%7Ccoordinates&piprop=name&format=json")
             val pages = wp.optJSONObject("query")?.optJSONObject("pages")
             pages?.keys()?.forEach { id ->
                 val pg = pages.getJSONObject(id)
                 val img = pg.optString("pageimage").ifBlank { null } ?: return@forEach
                 val c = pg.optJSONArray("coordinates")?.optJSONObject(0)
-                val d = if (c != null) com.fitcompanion.core.Geo.haversineMeters(lat, lon, c.getDouble("lat"), c.getDouble("lon")) else 3000.0
+                val d = if (c != null) com.fitcompanion.core.Geo.haversineMeters(lat, lon, c.getDouble("lat"), c.getDouble("lon")) else return@forEach
                 near.putIfAbsent("File:" + img.replace('_', ' '), d to pg.optString("title"))
             }
         }
@@ -153,7 +158,8 @@ class TrailPhotos(private val context: Context) {
                 o.optString("license_version").let { if (it.isBlank() || it == "N/A") "" else " $it" }
             val from = o.optString("source").replaceFirstChar { it.uppercase() }
             Candidate(o.optString("url").ifBlank { return@mapNotNull null }, Source.OPENVERSE,
-                "Photo: ${o.optString("creator").ifBlank { "Unknown author" }} · $lic · $from via Openverse", title.ifBlank { q }, null, score,
+                "Photo: ${o.optString("creator").ifBlank { "Unknown author" }} · $lic · $from via Openverse",
+                "${title.ifBlank { q }} (photo of $q, exact spot unknown)", null, score,
                 "ov-" + o.optString("id"))
         }
     }
@@ -218,6 +224,9 @@ class TrailPhotos(private val context: Context) {
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     companion object {
+        /** Photos within this distance are preferred; only if there are none, up to [MAX_M]. */
+        const val NEAR_M = 500.0
+        const val MAX_M = 1000.0
         /** The app's signing fingerprint (see app/debug.keystore), sent so an Android-restricted key works. */
         const val SHA1_NO_COLONS = "69CE07EE1292C7224D7E1F44ABD75E3628707183"
     }
